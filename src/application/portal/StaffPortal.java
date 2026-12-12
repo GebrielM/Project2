@@ -1,26 +1,39 @@
-package com.smartcampus;
-
-import javafx.application.Application;
-import javafx.collections.FXCollections;
-import javafx.geometry.Insets;
-import javafx.scene.Scene;
-import javafx.scene.control.*;
-import javafx.scene.layout.VBox;
-import javafx.stage.Stage;
+package application.portal;
 
 import java.sql.SQLException;
 import java.util.ArrayList;
-import java.util.PriorityQueue;
 import java.util.Comparator;
+import java.time.format.DateTimeFormatter;
+import java.util.PriorityQueue;
 
-// Main graphical application for the campus support system.
-public class CampusSupportApp extends Application {
+import application.data.SupportTicket;
+import application.data.TicketCache;
+import application.data.TicketState;
+import application.data.User;
+import application.data.UserType;
+import javafx.application.Platform;
+import javafx.collections.FXCollections;
+import javafx.geometry.Insets;
+import javafx.scene.Parent;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.ComboBox;
+import javafx.scene.control.Label;
+import javafx.scene.control.TableColumn;
+import javafx.scene.control.TableView;
+import javafx.scene.control.TextArea;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.HBox;
+import javafx.scene.layout.Priority;
+import javafx.scene.layout.VBox;
 
-    private final TicketCache ticketCache =
-            new TicketCache();
+// Staff landing page: review every request and change its status.
+// Built from the staff half of the original CampusSupportApp.
+public final class StaffPortal {
 
-    private final SupportClient supportClient =
-            new SupportClient();
+    private final User user;
+
+    private final TicketCache ticketCache = new TicketCache();
 
     // Stores all retrieved support tickets.
     private final ArrayList<SupportTicket> ticketList =
@@ -41,235 +54,23 @@ public class CampusSupportApp extends Application {
 
     private ComboBox<TicketState> stateSelector;
 
-    // Starts the JavaFX application.
-    @Override
-    public void start(Stage primaryWindow) {
-
-        TabPane navigation = new TabPane();
-
-        Tab studentPortal = new Tab(
-                "Student Portal",
-                buildStudentPortal()
-        );
-
-        Tab employeePortal = new Tab(
-                "Staff Portal",
-                buildStaffPortal()
-        );
-
-        studentPortal.setClosable(false);
-        employeePortal.setClosable(false);
-
-        navigation.getTabs().addAll(
-                studentPortal,
-                employeePortal
-        );
-
-        Scene applicationScene = new Scene(
-                navigation, 850, 650
-        );
-
-        primaryWindow.setTitle(
-                "Smart Campus Help Desk System"
-        );
-
-        primaryWindow.setScene(applicationScene);
-        primaryWindow.show();
-
-        refreshTickets();
+    private StaffPortal(User user) {
+        this.user = user;
     }
 
-    // Builds the student ticket submission interface.
-    private VBox buildStudentPortal() {
+    // Builds the page. Refuses to build for anyone who is not staff.
+    public static Parent create(User user) {
 
-        VBox panel = new VBox(12);
-        panel.setPadding(new Insets(20));
-
-        Label heading = new Label(
-                "Student Service Request"
-        );
-
-        heading.setStyle(
-                "-fx-font-size: 22px; -fx-font-weight: bold;"
-        );
-
-        TextField requesterField = new TextField();
-        requesterField.setPromptText("Enter your full name");
-
-        ComboBox<String> issueSelector = new ComboBox<>();
-
-        issueSelector.setItems(
-                FXCollections.observableArrayList(
-                        "Technical Support",
-                        "Classroom Equipment",
-                        "Maintenance",
-                        "Administrative"
-                )
-        );
-
-        issueSelector.setPromptText("Select a category");
-
-        TextArea detailsField = new TextArea();
-        detailsField.setPromptText(
-                "Describe your problem..."
-        );
-
-        detailsField.setPrefRowCount(4);
-
-        ComboBox<String> urgencySelector = new ComboBox<>();
-
-        urgencySelector.setItems(
-                FXCollections.observableArrayList(
-                        "Low", "Normal", "High", "Urgent"
-                )
-        );
-
-        urgencySelector.setValue("Normal");
-
-        Button submissionButton = new Button(
-                "Submit Request"
-        );
-
-        Label submissionMessage = new Label();
-
-        // Handles new ticket submissions.
-        submissionButton.setOnAction(event -> {
-
-            String requester =
-                    requesterField.getText().trim();
-
-            String issueType = issueSelector.getValue();
-
-            String issueDetails =
-                    detailsField.getText().trim();
-
-            String urgency = urgencySelector.getValue();
-
-            if (requester.isEmpty()
-                    || issueType == null
-                    || issueDetails.isEmpty()
-                    || urgency == null) {
-
-                submissionMessage.setText(
-                        "Please complete all fields."
-                );
-
-                return;
-            }
-
-            SupportTicket ticket = new SupportTicket(
-                    requester,
-                    issueType,
-                    issueDetails,
-                    urgency
+        if (user == null || user.type() != UserType.STAFF) {
+            throw new SecurityException(
+                    "The staff portal is only available to staff accounts."
             );
+        }
 
-            String serverReply =
-                    supportClient.sendTicket(ticket);
-
-            submissionMessage.setText(serverReply);
-
-            if (serverReply.startsWith("SUCCESS")) {
-
-                requesterField.clear();
-                issueSelector.setValue(null);
-                detailsField.clear();
-                urgencySelector.setValue("Normal");
-
-                refreshTickets();
-            }
-        });
-
-        // Student ticket status lookup.
-        Label lookupHeading = new Label(
-                "Check Existing Request Status"
-        );
-
-        TextField ticketNumberField = new TextField();
-
-        ticketNumberField.setPromptText(
-                "Enter your request ID"
-        );
-
-        Button lookupButton = new Button(
-                "Check Request Status"
-        );
-
-        Label lookupMessage = new Label();
-
-        // Searches the database for a ticket.
-        lookupButton.setOnAction(event -> {
-
-            try {
-
-                int searchedNumber = Integer.parseInt(
-                        ticketNumberField.getText().trim()
-                );
-
-                ArrayList<SupportTicket> storedTickets =
-                        ticketCache.retrieveTickets();
-
-                boolean ticketFound = false;
-
-                for (SupportTicket ticket : storedTickets) {
-
-                    if (ticket.getTicketNumber() == searchedNumber) {
-
-                        lookupMessage.setText(
-                                "Request Status: "
-                                        + ticket.getCurrentState()
-                        );
-
-                        ticketFound = true;
-                        break;
-                    }
-                }
-
-                if (!ticketFound) {
-
-                    lookupMessage.setText(
-                            "Request ID not found."
-                    );
-                }
-
-            } catch (NumberFormatException exception) {
-
-                lookupMessage.setText(
-                        "Please enter a valid request ID."
-                );
-
-            } catch (SQLException exception) {
-
-                lookupMessage.setText(
-                        "Database error: " + exception.getMessage()
-                );
-            }
-        });
-
-        panel.getChildren().addAll(
-                heading,
-                new Label("Student Name:"),
-                requesterField,
-                new Label("Request Category:"),
-                issueSelector,
-                new Label("Description:"),
-                detailsField,
-                new Label("Priority:"),
-                urgencySelector,
-                submissionButton,
-                submissionMessage,
-                new Separator(),
-                lookupHeading,
-                ticketNumberField,
-                lookupButton,
-                lookupMessage
-        );
-
-        return panel;
+        return new StaffPortal(user).build();
     }
 
-    // Builds the staff management interface.
-    private VBox buildStaffPortal() {
+    private Parent build() {
 
         VBox panel = new VBox(12);
         panel.setPadding(new Insets(20));
@@ -339,6 +140,26 @@ public class CampusSupportApp extends Application {
         staffTable.getColumns().add(typeColumn);
         staffTable.getColumns().add(urgencyColumn);
         staffTable.getColumns().add(stateColumn);
+
+        VBox.setVgrow(staffTable, Priority.ALWAYS);
+
+        // Shows the full text of whichever request is selected in the table.
+        TextArea detailsArea = new TextArea();
+        detailsArea.setEditable(false);
+        detailsArea.setWrapText(true);
+        detailsArea.setPrefRowCount(6);
+        detailsArea.setPromptText(
+                "Select a request above to read its description."
+        );
+
+        staffTable.getSelectionModel().selectedItemProperty().addListener(
+                (observed, previousTicket, selectedTicket) ->
+                        detailsArea.setText(
+                                selectedTicket == null
+                                        ? ""
+                                        : describe(selectedTicket)
+                        )
+        );
 
         // Allows staff to select a replacement ticket state.
         stateSelector = new ComboBox<>();
@@ -456,18 +277,29 @@ public class CampusSupportApp extends Application {
             feedbackMessage.setText(ordering.toString());
         });
 
+        HBox buttonRow = new HBox(
+                10, updateButton, reloadButton, orderingButton
+        );
+
         panel.getChildren().addAll(
                 heading,
                 staffTable,
+                new Label("Request Details:"),
+                detailsArea,
                 new Label("Change Request Status:"),
                 stateSelector,
-                updateButton,
-                reloadButton,
-                orderingButton,
+                buttonRow,
                 feedbackMessage
         );
 
-        return panel;
+        BorderPane page = new BorderPane();
+        page.setTop(PortalRouter.header(user));
+        page.setCenter(panel);
+
+        // Load the requests once the page is on screen.
+        Platform.runLater(this::refreshTickets);
+
+        return page;
     }
 
     // Retrieves database records and refreshes application collections.
@@ -494,14 +326,11 @@ public class CampusSupportApp extends Application {
             }
 
             // Refresh the staff table.
-            if (staffTable != null) {
-
-                staffTable.setItems(
-                        FXCollections.observableArrayList(
-                                ticketList
-                        )
-                );
-            }
+            staffTable.setItems(
+                    FXCollections.observableArrayList(
+                            ticketList
+                    )
+            );
 
         } catch (SQLException exception) {
 
@@ -510,6 +339,21 @@ public class CampusSupportApp extends Application {
                             + exception.getMessage()
             );
         }
+    }
+
+    // Builds the text shown in the details panel for one request.
+    static String describe(SupportTicket ticket) {
+
+        DateTimeFormatter format =
+                DateTimeFormatter.ofPattern("MMM d, yyyy h:mm a");
+
+        return "Request #" + ticket.getTicketNumber()
+                + "   Student: " + ticket.getRequester()
+                + "\nCategory: " + ticket.getIssueType()
+                + "   Priority: " + ticket.getUrgency()
+                + "   Status: " + ticket.getCurrentState()
+                + "\nSubmitted: " + ticket.getSubmissionTime().format(format)
+                + "\n\n" + ticket.getIssueDetails();
     }
 
     // Assigns numerical values to urgency levels.
@@ -550,11 +394,5 @@ public class CampusSupportApp extends Application {
         errorDialog.setContentText(message);
 
         errorDialog.showAndWait();
-    }
-
-    // Launches the JavaFX application.
-    public static void main(String[] args) {
-
-        launch(args);
     }
 }

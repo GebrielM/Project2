@@ -33,6 +33,14 @@ public class JdbcAuthService implements AuthService {
         return DriverManager.getConnection(config.url(), config.user(), config.password());
     }
 
+    // Shows the REAL reason (wrong password, unknown database, MySQL off, ...)
+    // so it is obvious what to fix. Also prints the full error to the Eclipse console.
+    private static AuthException databaseProblem(SQLException e) {
+        e.printStackTrace();
+        String reason = String.valueOf(e.getMessage()).split("\\R")[0];
+        return new AuthException("Database error: " + reason, e);
+    }
+
     @Override
     public User login(String username, String password) throws AuthException {
         try (Connection conn = connect();
@@ -42,7 +50,7 @@ public class JdbcAuthService implements AuthService {
             try (ResultSet rs = ps.executeQuery()) {
                 // Same message for "no such user" and "wrong password" on purpose,
                 // so the screen doesn't reveal which usernames exist.
-                if (!rs.next() || !PasswordHasher.verify(password, rs.getString("PASSWORD"))) {
+                if (!rs.next() || !password.equals(rs.getString("PASSWORD"))) {
                     throw new AuthException("Invalid username or password.");
                 }
                 return new User(
@@ -52,7 +60,7 @@ public class JdbcAuthService implements AuthService {
                         UserType.fromDb(rs.getString("user_type")));
             }
         } catch (SQLException e) {
-            throw new AuthException("Could not reach the database. Is MySQL running?", e);
+            throw databaseProblem(e);
         }
     }
 
@@ -64,7 +72,7 @@ public class JdbcAuthService implements AuthService {
             ps.setString(1, username);
             ps.setString(2, email);
             ps.setString(3, type.dbValue());
-            ps.setString(4, PasswordHasher.hash(password));
+            ps.setString(4, password);
             ps.executeUpdate();
 
             try (ResultSet keys = ps.getGeneratedKeys()) {
@@ -75,7 +83,7 @@ public class JdbcAuthService implements AuthService {
             // Thrown for the UNIQUE username constraint (and the user_type CHECK)
             throw new AuthException("That username is already taken.", e);
         } catch (SQLException e) {
-            throw new AuthException("Could not reach the database. Is MySQL running?", e);
+            throw databaseProblem(e);
         }
     }
 }

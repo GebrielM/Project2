@@ -4,6 +4,7 @@ import application.SceneNavigator;
 import application.data.AuthException;
 import application.data.AuthServiceProvider;
 import application.data.User;
+import application.portal.PortalRouter;
 import javafx.concurrent.Task;
 import javafx.event.ActionEvent;
 import javafx.fxml.FXML;
@@ -42,10 +43,9 @@ public class LoginController {
         task.setOnSucceeded(e -> {
             loginButton.setDisable(false);
             User user = task.getValue();
-            showSuccess("Welcome, " + user.username() + " (" + user.type() + ")");
             passwordField.clear();
-            // TODO: navigate to the next screen, e.g.
-            // SceneNavigator.switchTo(loginButton, user.type() == UserType.STAFF ? "StaffHome.fxml" : "StudentHome.fxml");
+            // The role stored in the database decides which page opens.
+            PortalRouter.open(loginButton, user);
         });
 
         task.setOnFailed(e -> {
@@ -80,8 +80,4 @@ public class LoginController {
         statusLabel.setText(msg);
     }
 
-    private void showSuccess(String msg) {
-        statusLabel.setTextFill(Color.SEAGREEN);
-        statusLabel.setText(msg);
-    }
 }

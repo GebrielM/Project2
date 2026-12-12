@@ -1,4 +1,4 @@
-package com.smartcampus;
+package application.data;
 
 import java.time.LocalDateTime;
 

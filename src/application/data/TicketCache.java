@@ -1,4 +1,4 @@
-package com.smartcampus;
+package application.data;
 
 import java.sql.*;
 import java.time.LocalDateTime;
@@ -42,7 +42,7 @@ public class TicketCache {
         return -1;
     }
 
-    // Retrieves all support tickets.
+    // Retrieves all support tickets (used by the staff portal).
     public ArrayList<SupportTicket> retrieveTickets()
             throws SQLException {
 
@@ -56,27 +56,57 @@ public class TicketCache {
              ResultSet records = command.executeQuery(query)) {
 
             while (records.next()) {
-
-                Timestamp storedTime = records.getTimestamp("created_at");
-
-                LocalDateTime submissionTime =
-                        storedTime.toLocalDateTime();
-
-                SupportTicket ticket = new SupportTicket(
-                        records.getInt("id"),
-                        records.getString("student_name"),
-                        records.getString("category"),
-                        records.getString("description"),
-                        records.getString("priority"),
-                        TicketState.valueOf(records.getString("status")),
-                        submissionTime
-                );
-
-                ticketCollection.add(ticket);
+                ticketCollection.add(readTicket(records));
             }
         }
 
         return ticketCollection;
+    }
+
+    // Retrieves only the tickets submitted by one student (used by the student portal).
+    public ArrayList<SupportTicket> retrieveTicketsFor(String requester)
+            throws SQLException {
+
+        ArrayList<SupportTicket> ticketCollection = new ArrayList<>();
+
+        String query = "SELECT * FROM service_requests "
+                + "WHERE student_name = ? ORDER BY created_at DESC";
+
+        try (Connection connection = MySqlConnection.openConnection();
+             PreparedStatement command =
+                     connection.prepareStatement(query)) {
+
+            command.setString(1, requester);
+
+            try (ResultSet records = command.executeQuery()) {
+
+                while (records.next()) {
+                    ticketCollection.add(readTicket(records));
+                }
+            }
+        }
+
+        return ticketCollection;
+    }
+
+    // Converts the current database row into a SupportTicket.
+    private static SupportTicket readTicket(ResultSet records)
+            throws SQLException {
+
+        Timestamp storedTime = records.getTimestamp("created_at");
+
+        LocalDateTime submissionTime =
+                storedTime.toLocalDateTime();
+
+        return new SupportTicket(
+                records.getInt("id"),
+                records.getString("student_name"),
+                records.getString("category"),
+                records.getString("description"),
+                records.getString("priority"),
+                TicketState.valueOf(records.getString("status")),
+                submissionTime
+        );
     }
 
     // Changes the state of an existing ticket.

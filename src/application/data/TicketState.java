@@ -1,4 +1,4 @@
-package com.smartcampus;
+package application.data;
 
 // Possible statuses of a support ticket.
 public enum TicketState {
