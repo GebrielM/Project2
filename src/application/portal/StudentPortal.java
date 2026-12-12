@@ -1,6 +1,7 @@
 package application.portal;
 
 import java.sql.SQLException;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 
 import application.data.SupportClient;
@@ -8,6 +9,7 @@ import application.data.SupportTicket;
 import application.data.TicketCache;
 import application.data.User;
 import application.data.UserType;
+import javafx.application.Platform;
 import javafx.collections.FXCollections;
 import javafx.geometry.Insets;
 import javafx.scene.Parent;
@@ -20,6 +22,7 @@ import javafx.scene.control.TextArea;
 import javafx.scene.control.TextField;
 import javafx.scene.layout.BorderPane;
 import javafx.scene.layout.VBox;
+import javafx.util.StringConverter;
 
 // Student landing page: submit a help desk request and check its status.
 // Built from the student half of the original CampusSupportApp.
@@ -30,6 +33,11 @@ public final class StudentPortal {
     private final TicketCache ticketCache = new TicketCache();
 
     private final SupportClient supportClient = new SupportClient();
+
+    // Dropdown listing this student's own requests, and the text shown under it.
+    private final ComboBox<SupportTicket> ticketSelector = new ComboBox<>();
+
+    private final Label lookupMessage = new Label();
 
     private StudentPortal(User user) {
         this.user = user;
@@ -140,6 +148,9 @@ public final class StudentPortal {
                 issueSelector.setValue(null);
                 detailsField.clear();
                 urgencySelector.setValue("Normal");
+
+                // Make the new request appear in the dropdown below.
+                loadMyTickets();
             }
         });
 
@@ -148,57 +159,67 @@ public final class StudentPortal {
                 "Check Existing Request Status"
         );
 
-        TextField ticketNumberField = new TextField();
+        // Pick one of this student's own requests from the list.
+        ticketSelector.setPromptText("Select one of your requests");
+        ticketSelector.setMaxWidth(Double.MAX_VALUE);
 
-        ticketNumberField.setPromptText(
-                "Enter your request ID"
-        );
+        ticketSelector.setConverter(new StringConverter<>() {
+
+            @Override
+            public String toString(SupportTicket ticket) {
+                return ticket == null ? "" : ticketLabel(ticket);
+            }
+
+            @Override
+            public SupportTicket fromString(String text) {
+                return null;
+            }
+        });
+
+        // Clear the old status text when a different request is picked.
+        ticketSelector.setOnAction(event -> lookupMessage.setText(""));
 
         Button lookupButton = new Button(
                 "Check Request Status"
         );
 
-        Label lookupMessage = new Label();
-
-        // Searches the database for one of THIS student's tickets.
+        // Looks up the CURRENT status of the chosen request.
         lookupButton.setOnAction(event -> {
+
+            SupportTicket chosenTicket = ticketSelector.getValue();
+
+            if (chosenTicket == null) {
+
+                lookupMessage.setText(
+                        "Select one of your requests first."
+                );
+
+                return;
+            }
 
             try {
 
-                int searchedNumber = Integer.parseInt(
-                        ticketNumberField.getText().trim()
-                );
-
+                // Ask the database again so the status is up to date.
                 ArrayList<SupportTicket> storedTickets =
                         ticketCache.retrieveTicketsFor(user.username());
 
-                boolean ticketFound = false;
-
                 for (SupportTicket ticket : storedTickets) {
 
-                    if (ticket.getTicketNumber() == searchedNumber) {
+                    if (ticket.getTicketNumber()
+                            == chosenTicket.getTicketNumber()) {
 
                         lookupMessage.setText(
-                                "Request Status: "
+                                "Request #" + ticket.getTicketNumber()
+                                        + " Status: "
                                         + ticket.getCurrentState()
                         );
 
-                        ticketFound = true;
-                        break;
+                        return;
                     }
                 }
 
-                if (!ticketFound) {
-
-                    lookupMessage.setText(
-                            "Request ID not found."
-                    );
-                }
-
-            } catch (NumberFormatException exception) {
-
                 lookupMessage.setText(
-                        "Please enter a valid request ID."
+                        "Request not found."
                 );
 
             } catch (SQLException exception) {
@@ -223,7 +244,7 @@ public final class StudentPortal {
                 submissionMessage,
                 new Separator(),
                 lookupHeading,
-                ticketNumberField,
+                ticketSelector,
                 lookupButton,
                 lookupMessage
         );
@@ -235,6 +256,48 @@ public final class StudentPortal {
         page.setTop(PortalRouter.header(user));
         page.setCenter(scroller);
 
+        // Fill the dropdown once the page is on screen.
+        Platform.runLater(this::loadMyTickets);
+
         return page;
+    }
+
+    // Loads this student's own requests into the dropdown (newest first).
+    private void loadMyTickets() {
+
+        try {
+
+            ArrayList<SupportTicket> myTickets =
+                    ticketCache.retrieveTicketsFor(user.username());
+
+            ticketSelector.setItems(
+                    FXCollections.observableArrayList(myTickets)
+            );
+
+            ticketSelector.setPromptText(
+                    myTickets.isEmpty()
+                            ? "You have no requests yet"
+                            : "Select one of your requests"
+            );
+
+        } catch (SQLException exception) {
+
+            lookupMessage.setText(
+                    "Could not load your requests: "
+                            + exception.getMessage()
+            );
+        }
+    }
+
+    // The text shown for one request in the dropdown, e.g.
+    // "#7 - Technical Support - Dec 12, 2026 2:05 PM".
+    static String ticketLabel(SupportTicket ticket) {
+
+        DateTimeFormatter format =
+                DateTimeFormatter.ofPattern("MMM d, yyyy h:mm a");
+
+        return "#" + ticket.getTicketNumber()
+                + " - " + ticket.getIssueType()
+                + " - " + ticket.getSubmissionTime().format(format);
     }
 }
